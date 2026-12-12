@@ -742,10 +742,10 @@
 
     <!-- BOTONES TOGGLE DE MODELOS -->
     <div id="sidebar-models">
-        <button id="btn-electrico" class="model-toggle-btn" onclick="handleToggle('electrico')">
+        <button id="btn-electrico" class="model-toggle-btn off" aria-pressed="false" onclick="handleToggle('electrico')">
             <span class="fbx-dot"></span> ⚡ M. Eléctrico
         </button>
-        <button id="btn-clima" class="model-toggle-btn" onclick="handleToggle('clima')">
+        <button id="btn-clima" class="model-toggle-btn off" aria-pressed="false" onclick="handleToggle('clima')">
             <span class="fbx-dot"></span> ❄️ M. Clima
         </button>
 
@@ -783,7 +783,7 @@
         </div>
         <div id="calib-panel-body" class="calib-body">
 
-            <select id="calib-model-select" class="calib-select" onchange="updateCalibDisplay()">
+            <select id="calib-model-select" class="calib-select" onchange="onCalibSelection()">
             </select>
 
             <div class="calib-row" style="margin-top:5px">
@@ -873,24 +873,69 @@
             const m = modelsData[id];
             const btn = document.getElementById('btn-' + id);
             if (!btn) return;
-            if (m.visible) {
-                btn.classList.remove('off');
-            } else {
-                btn.classList.add('off');
+            btn.classList.toggle('off', !m.visible);
+            btn.setAttribute('aria-pressed', String(m.visible));
+        }
+
+        const optionalBim = {
+            electrico: { scale: 0.0126, position: { x: -12.7, y: -0.69, z: -7.58 }, color: 0x00FF00 },
+            clima: { scale: 0.0134, position: { x: -14.5, y: -1.5, z: -9 }, color: 0xFF00FF }
+        };
+
+        function ensureOptionalBim(id) {
+            const m = modelsData[id];
+            const config = optionalBim[id];
+            if (!m || !config || !sdk) return Promise.resolve(null);
+            if (m.node) return Promise.resolve(m.node);
+            if (!m.pending) {
+                const btn = document.getElementById('btn-' + id);
+                btn?.setAttribute('aria-busy', 'true');
+                m.pending = (async () => {
+                    const node = await sdk.Scene.createNode();
+                    node.addComponent('mp.fbxLoader', {
+                        url: m.file,
+                        visible: true,
+                        localScale: { x: config.scale, y: config.scale, z: config.scale },
+                        localPosition: { ...config.position },
+                        localRotation: { x: 0, y: 90, z: 0 },
+                        color: config.color
+                    });
+                    node.start();
+                    node.obj3D.visible = m.visible;
+                    m.node = node;
+                    return node;
+                })().catch(error => {
+                    // Keep the toggle off; a later click can retry.
+                    m.visible = false;
+                    syncToggleBtn(id);
+                    console.warn('No se pudo cargar el modelo BIM ' + id, error);
+                    return null;
+                }).finally(() => {
+                    m.pending = null;
+                    btn?.removeAttribute('aria-busy');
+                });
+            }
+            return m.pending;
+        }
+
+        function handleToggle(id) {
+            const m = modelsData[id];
+            if (!m || !sdk) return;
+            m.visible = !m.visible;
+            syncToggleBtn(id);
+            if (m.node) {
+                m.node.obj3D.visible = m.visible;
+            } else if (m.visible) {
+                void ensureOptionalBim(id);
             }
         }
 
-        // Toggle con actualización visual del botón
-        function handleToggle(id) {
-            const m = modelsData[id];
-            if (!m) return;
-            if (!m.node) {
-                console.warn(`⚠️ [${id}] Modelo no cargado aún.`);
-                return;
+        function onCalibSelection() {
+            const model = getActiveModel();
+            if (model && optionalBim[model.id] && !model.node) {
+                void ensureOptionalBim(model.id).then(updateCalibDisplay);
             }
-            m.visible = !m.visible;
-            m.node.obj3D.visible = m.visible;
-            syncToggleBtn(id);
+            updateCalibDisplay();
         }
 
         // ── CALIBRADOR: datos y funciones ──────────────────────────
@@ -1528,50 +1573,7 @@
             lights.addComponent('mp.lights');
             lights.start();
 
-            // ── MODELOS BIM ──
-            const rotBIM = { x: 0, y: 90, z: 0 };
-
-            const hideAfterLoad = (m) => {
-                const check = (attempts = 0) => {
-                    const obj = m.node.obj3D;
-                    if (obj && (obj.children.length > 0 || attempts > 40)) {
-                        obj.visible = false;
-                        return;
-                    }
-                    setTimeout(() => check(attempts + 1), 250);
-                };
-                check();
-            };
-
-            // 1. Modelo Eléctrico
-            modelsData.electrico.node = await sdk.Scene.createNode();
-            modelsData.electrico.node.addComponent('mp.fbxLoader', {
-                url: 'Electrico.fbx',
-                visible: true,
-                localScale: { x: 0.0126, y: 0.0126, z: 0.0126 },
-                localPosition: { x: -12.7, y: -0.69, z: -7.58 },
-                localRotation: rotBIM,
-                color: 0x00FF00
-            });
-            modelsData.electrico.node.start();
-            modelsData.electrico.visible = false;
-            syncToggleBtn('electrico');
-            hideAfterLoad(modelsData.electrico);
-
-            // 2. Modelo Clima
-            modelsData.clima.node = await sdk.Scene.createNode();
-            modelsData.clima.node.addComponent('mp.fbxLoader', {
-                url: 'Clima.fbx',
-                visible: true,
-                localScale: { x: 0.0134, y: 0.0126, z: 0.0126 },
-                localPosition: { x: -14.5, y: -1.5, z: -9 },
-                localRotation: rotBIM,
-                color: 0xFF00FF
-            });
-            modelsData.clima.node.start();
-            modelsData.clima.visible = false;
-            syncToggleBtn('clima');
-            hideAfterLoad(modelsData.clima);
+            // Los dos modelos BIM opcionales se cargan al activarlos o calibrarlos.
 
             // 4. Mesa GLB
             modelsData.mesa.node = await sdk.Scene.createNode();
