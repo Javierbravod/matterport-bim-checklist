@@ -878,8 +878,8 @@
         }
 
         const optionalBim = {
-            electrico: { scale: 0.0126, position: { x: -12.7, y: -0.69, z: -7.58 }, color: 0x00FF00 },
-            clima: { scale: 0.0134, position: { x: -14.5, y: -1.5, z: -9 }, color: 0xFF00FF }
+            electrico: { scale: { x: 0.0126, y: 0.0126, z: 0.0126 }, position: { x: -12.7, y: -0.69, z: -7.58 }, color: 0x00FF00 },
+            clima: { scale: { x: 0.0134, y: 0.0126, z: 0.0126 }, position: { x: -14.5, y: -1.5, z: -9 }, color: 0xFF00FF }
         };
 
         function ensureOptionalBim(id) {
@@ -895,7 +895,7 @@
                     node.addComponent('mp.fbxLoader', {
                         url: m.file,
                         visible: true,
-                        localScale: { x: config.scale, y: config.scale, z: config.scale },
+                        localScale: { ...config.scale },
                         localPosition: { ...config.position },
                         localRotation: { x: 0, y: 90, z: 0 },
                         color: config.color
